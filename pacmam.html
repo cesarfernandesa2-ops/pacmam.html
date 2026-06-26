@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>🍒 PAC-MAN • LABIRINTO REAL • 4 FANTASMAS</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+        }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            background: #0b0c0e;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-family: 'Courier New', Courier, monospace;
+        }
+        .game-container {
+            background: #000;
+            padding: 20px 20px 25px;
+            border-radius: 24px;
+            box-shadow: 0 0 0 2px #2a2aff, 0 0 20px #00a6ff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+            margin: 0 auto;
+            border-radius: 12px;
+            box-shadow: inset 0 0 30px #000000, 0 0 0 3px #3a3a5c;
+            background: black;
+            image-rendering: crisp-edges; /* estilo pixelado */
+        }
+        .painel {
+            width: 100%;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            margin: 12px 8px 0;
+            color: #f5f5ff;
+            text-shadow: 0 0 8px cyan;
+            font-weight: bold;
+            font-size: 1.5rem;
+            letter-spacing: 2px;
+        }
+        .score, .high-score {
+            background: #0f0f1f;
+            padding: 6px 20px;
+            border-radius: 40px;
+            border: 1px solid #4e4eff;
+            box-shadow: inset 0 0 8px black, 0 0 12px #1e3aff;
+        }
+        .fruta-indicador {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            background: #0b0b1a;
+            padding: 4px 16px;
+            border-radius: 30px;
+            border: 1px solid #ffb347;
+            color: #ffd966;
+        }
+        button {
+            background: #1a1f3a;
+            border: none;
+            color: white;
+            font-weight: bold;
+            font-size: 1.1rem;
+            padding: 8px 22px;
+            margin-top: 12px;
+            border-radius: 40px;
+            cursor: pointer;
+            box-shadow: 0 0 0 2px #5f5fff, 0 4px 0 #0e0e2c;
+            transition: 0.1s ease;
+            font-family: inherit;
+            letter-spacing: 1.5px;
+        }
+        button:hover {
+            background: #2f3f7a;
+            transform: translateY(-2px);
+            box-shadow: 0 0 0 2px #a0a0ff, 0 6px 0 #0e0e2c;
+        }
+        button:active {
+            transform: translateY(2px);
+            box-shadow: 0 0 0 2px #a0a0ff, 0 2px 0 #0e0e2c;
+        }
+        .controles {
+            color: #9cb6ff;
+            font-size: 0.9rem;
+            margin-top: 8px;
+        }
+    </style>
+</head>
+<body>
+<div class="game-container">
+    <canvas id="pacmanCanvas" width="630" height="630"></canvas>
+    
+    <div class="painel">
+        <div class="score">🍒 <span id="scoreDisplay">00000</span></div>
+        <div class="fruta-indicador">
+            <span>🍓</span><span id="frutaAtivaMsg"></span>
+        </div>
+        <div class="high-score">🏆 <span id="highScoreDisplay">00000</span></div>
+    </div>
+
+    <button id="restartButton">🔄 REINICIAR LABIRINTO</button>
+    <div class="controles">←↑↓→  |  POWER PELLET CONGELA FANTASMAS 👻💙</div>
+</div>
+
+<script>
+    (function(){
+        "use strict";
+
+        // ----- CONFIGURAÇÃO DO LABIRINTO (GRANDE, ESTILO REAL) -----
+        // 21x21 tiles, cada tile = 30px (canvas 630x630)
+        const TILE_SIZE = 30;
+        const COLS = 21;
+        const ROWS = 21;
+
+        // Representação do mapa:
+        // 0 = caminho vazio, 1 = parede, 2 = bolinha (pellet), 3 = power pellet, 4 = fruta (não inicial)
+        // Labirinto com corredores, túneis laterais, área dos fantasmas (casa)
+        const MAPA_BASE = [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,1],
+            [1,3,1,1,2,1,1,2,1,2,1,2,1,2,1,1,2,1,1,3,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,2,1,1,2,1,2,1,1,1,2,1,1,1,2,1,2,1,1,2,1],
+            [1,2,2,2,2,1,2,2,2,1,2,1,2,2,2,1,2,2,2,2,1],
+            [1,1,1,1,2,1,1,1,2,1,2,1,2,1,1,1,2,1,1,1,1],
+            [0,0,0,1,2,1,2,2,2,2,2,2,2,2,2,1,2,1,0,0,0],
+            [1,1,1,1,2,1,2,1,1,0,0,0,1,1,2,1,2,1,1,1,1],
+            [2,2,2,2,2,2,2,1,0,0,0,0,0,1,2,2,2,2,2,2,2],
+            [1,1,1,1,2,1,2,1,1,1,1,1,1,1,2,1,2,1,1,1,1],
+            [0,0,0,1,2,1,2,2,2,2,4,2,2,2,2,1,2,1,0,0,0],
+            [1,1,1,1,2,1,2,1,1,1,1,1,1,1,2,1,2,1,1,1,1],
+            [1,2,2,2,2,2,2,2,2,2,1,2,2,2,2,2,2,2,2,2,1],
+            [1,3,1,1,2,1,1,2,1,2,1,2,1,2,1,1,2,1,1,3,1],
+            [1,2,2,1,2,2,2,2,2,2,2,2,2,2,2,2,2,1,2,2,1],
+            [1,1,2,1,2,1,2,1,1,1,2,1,1,1,2,1,2,1,2,1,1],
+            [1,2,2,2,2,1,2,2,2,1,2,1,2,2,2,1,2,2,2,2,1],
+            [1,2,1,1,1,1,1,1,2,1,2,1,2,1,1,1,1,1,1,2,1],
+            [1,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,2,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ];
+
+        // Cópia dinâmica para manipular pellets
+        let mapa = [];
+
+        // ----- ESTADO DO JOGO -----
+        let pacman = {
+            gridX: 10, gridY: 15,      // posição inicial (tile)
+            pixelX: 0, pixelY: 0,       // offset dentro do tile
+            dir: 'right',               // direção atual
+            nextDir: 'right',
+            mouthOpen: 0.3,
+            animFrame: 0
+        };
+
+        // Fantasmas (4 cores, com olhos)
+        const ghosts = [
+            { name: 'Blinky', color: '#ff2a2a', gridX: 9, gridY: 10, dir: 'left', scared: false, eaten: false, mode: 'chase', targetX: 0, targetY: 0, speed: 1.8, homeX: 9, homeY: 10 },
+            { name: 'Pinky', color: '#ffb8ff', gridX: 10, gridY: 10, dir: 'up', scared: false, eaten: false, mode: 'chase', targetX: 0, targetY: 0, speed: 1.7, homeX: 10, homeY: 10 },
+            { name: 'Inky', color: '#00fafa', gridX: 11, gridY: 10, dir: 'right', scared: false, eaten: false, mode: 'chase', targetX: 0, targetY: 0, speed: 1.9, homeX: 11, homeY: 10 },
+            { name: 'Clyde', color: '#ffb852', gridX: 12, gridY: 10, dir: 'down', scared: false, eaten: false, mode: 'chase', targetX: 0, targetY: 0, speed: 1.6, homeX: 12, homeY: 10 }
+        ];
+
+        let score = 0;
+        let highScore = localStorage.getItem('pacmanHighScore') ? parseInt(localStorage.getItem('pacmanHighScore')) : 0;
+        let pelletsRestantes = 0;
+        let powerPelletAtivo = false;
+        let powerTimer = 0;
+        const POWER_DURATION = 420; // frames (~7 segundos a 60fps)
+
+        // Fruta
+        let frutaAtiva = null; // { gridX, gridY, tipo, timer }
+        const FRUTA_DURATION = 400;
+        let frutasComidas = 0;
+        let pelletsParaProximaFruta = 70;
+
+        // Controle de jogo
+        let gameOver = false;
+        let vitoria = false;
+        let gameLoopId = null;
+        let frame = 0;
+
+        // Elementos DOM
+        const canvas = document.getElementById('pacmanCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreSpan = document.getElementById('scoreDisplay');
+        const highScoreSpan = document.getElementById('highScoreDisplay');
+        const frutaMsg = document.getElementById('frutaAtivaMsg');
+
+        // ----- FUNÇÕES AUXILIARES -----
+        function resetMapa() {
+            mapa = MAPA_BASE.map(row => [...row]);
+            // Contar pellets
+            pelletsRestantes = 0;
+            for (let r=0; r<ROWS; r++) {
+                for (let c=0; c<COLS; c++) {
+                    if (mapa[r][c] === 2) pelletsRestantes++;
+                }
+            }
+        }
+
+        function atualizarDisplay() {
+            let scoreStr = score.toString().padStart(5, '0').slice(0,5);
+            scoreSpan.textContent = scoreStr;
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('pacmanHighScore', highScore);
+            }
+            highScoreSpan.textContent = highScore.toString().padStart(5, '0');
+            if (frutaAtiva) {
+                frutaMsg.textContent = `${frutaAtiva.tipo} ${Math.ceil(frutaAtiva.timer/60)}s`;
+            } else {
+                frutaMsg.textContent = '⏳ aguarde';
+            }
+        }
+
+        // Reiniciar posições
+        function resetPosicoes() {
+            pacman = {
+                gridX: 10, gridY: 15,
+                pixelX: 0, pixelY: 0,
+                dir: 'right', nextDir: 'right',
+                mouthOpen: 0.3, animFrame: 0
+            };
+            ghosts[0] = { ...ghosts[0], gridX: 9, gridY: 10, dir: 'left', scared: false, eaten: false, mode: 'chase', speed: 1.8 };
+            ghosts[1] = { ...ghosts[1], gridX: 10, gridY: 10, dir: 'up', scared: false, eaten: false, mode: 'chase', speed: 1.7 };
+            ghosts[2] = { ...ghosts[2], gridX: 11, gridY: 10, dir: 'right', scared: false, eaten: false, mode: 'chase', speed: 1.9 };
+            ghosts[3] = { ...ghosts[3], gridX: 12, gridY: 10, dir: 'down', scared: false, eaten: false, mode: 'chase', speed: 1.6 };
+            powerPelletAtivo = false;
+            powerTimer = 0;
+            frutaAtiva = null;
+            frutasComidas = 0;
+            pelletsParaProximaFruta = 70;
+            gameOver = false;
+            vitoria = false;
+        }
+
+        function reiniciarJogo() {
+            resetMapa();
+            resetPosicoes();
+            score = 0;
+            atualizarDisplay();
+        }
+
+        // ----- COLISÃO COM PAREDES -----
+        function podeMover(gridX, gridY) {
+            if (gridX < 0) return true;  // túnel
+            if (gridX >= COLS) return true;
+            if (gridY < 0 || gridY >= ROWS) return false;
+            return mapa[gridY][gridX] !== 1;
+        }
+
+        // ----- MOVIMENTAÇÃO (com offset suave) -----
+        function moverEntidade(ent, speedFactor = 1.0) {
+            if (!ent.dir) return;
+            let moveSpeed = (ent.speed || 2.0) * speedFactor;
+            let dx = 0, dy = 0;
+            if (ent.dir === 'right') dx = moveSpeed;
+            else if (ent.dir === 'left') dx = -moveSpeed;
+            else if (ent.dir === 'down') dy = moveSpeed;
+            else if (ent.dir === 'up') dy = -moveSpeed;
+
+            ent.pixelX = (ent.pixelX || 0) + dx;
+            ent.pixelY = (ent.pixelY || 0) + dy;
+
+            // Troca de tile
+            let mudou = false;
+            while (ent.pixelX > TILE_SIZE/2) {
+                ent.gridX = (ent.gridX + 1) % COLS;
+                ent.pixelX -= TILE_SIZE;
+                mudou = true;
+            }
+            while (ent.pixelX < -TILE_SIZE/2) {
+                ent.gridX = (ent.gridX - 1 + COLS) % COLS;
+                ent.pixelX += TILE_SIZE;
+                mudou = true;
+            }
+            while (ent.pixelY > TILE_SIZE/2) {
+                ent.gridY += 1;
+                ent.pixelY -= TILE_SIZE;
+                mudou = true;
+            }
+            while (ent.pixelY < -TILE_SIZE/2) {
+                ent.gridY -= 1;
+                ent.pixelY += TILE_SIZE;
+                mudou = true;
+            }
+
+            // Wrap horizontal (túneis)
+            if (ent.gridX < 0) ent.gridX = COLS-1;
+            if (ent.gridX >= COLS) ent.gridX = 0;
+
+            return mudou;
+        }
+
+        // ----- LÓGICA PACMAN -----
+        function updatePacman() {
+            // Tentar mudar direção
+            if (pacman.nextDir) {
+                let testX = pacman.gridX, testY = pacman.gridY;
+                if (pacman.nextDir === 'right') testX++;
+                else if (pacman.nextDir === 'left') testX--;
+                else if (pacman.nextDir === 'down') testY++;
+                else if (pacman.nextDir === 'up') testY--;
+                if (podeMover(testX, testY)) {
+                    pacman.dir = pacman.nextDir;
+                    pacman.nextDir = null;
+                }
+            }
+
+            // Verificar se pode continuar na direção atual
+            let nextX = pacman.gridX, nextY = pacman.gridY;
+            if (pacman.dir === 'right') nextX++;
+            else if (pacman.dir === 'left') nextX--;
+            else if (pacman.dir === 'down') nextY++;
+            else if (pacman.dir === 'up') nextY--;
+            
+            if (!podeMover(nextX, nextY)) {
+                // Parar se não puder mover (ficar centralizado)
+                pacman.pixelX = 0; pacman.pixelY = 0;
+                return;
+            }
+
+            moverEntidade(pacman, 2.2);
+            
+            // Comer pellets
+            const gx = pacman.gridX, gy = pacman.gridY;
+            if (mapa[gy] && (mapa[gy][gx] === 2 || mapa[gy][gx] === 3)) {
+                if (mapa[gy][gx] === 2) {
+                    score += 10;
+                    pelletsRestantes--;
+                    pelletsParaProximaFruta--;
+                } else if (mapa[gy][gx] === 3) {
+                    score += 50;
+                    powerPelletAtivo = true;
+                    powerTimer = POWER_DURATION;
+                    ghosts.forEach(g => { if (!g.eaten) g.scared = true; });
+                }
+                mapa[gy][gx] = 0;
+                atualizarDisplay();
+
+                // Verificar vitória
+                if (pelletsRestantes === 0) {
+                    vitoria = true;
+                    gameOver = true;
+                }
+
+                // Aparecimento de fruta
+                if (pelletsParaProximaFruta <= 0 && !frutaAtiva && !gameOver) {
+                    frutaAtiva = {
+                        gridX: 10, gridY: 11,  // posição central (próximo ao spawn)
+                        tipo: ['🍒','🍓','🍊','🍎','🍈'][frutasComidas % 5],
+                        timer: FRUTA_DURATION
+                    };
+                    pelletsParaProximaFruta = 100; // próximo ciclo
+                }
+            }
+
+            // Comer fruta
+            if (frutaAtiva && pacman.gridX === frutaAtiva.gridX && pacman.gridY === frutaAtiva.gridY) {
+                score += 100;
+                frutasComidas++;
+                frutaAtiva = null;
+                atualizarDisplay();
+            }
+        }
+
+        // ----- IA DOS FANTASMAS (modo chase/scatter + frightened)-----
+        function updateGhosts() {
+            const speedFactor = powerPelletAtivo ? 0.55 : 1.0;
+            
+            ghosts.forEach((ghost, idx) => {
+                if (ghost.eaten) {
+                    // Retornar para casa
+                    ghost.targetX = ghost.homeX;
+                    ghost.targetY = ghost.homeY;
+                    ghost.speed = 3.0;
+                    if (ghost.gridX === ghost.homeX && ghost.gridY === ghost.homeY) {
+                        ghost.eaten = false;
+                        ghost.scared = false;
+                        ghost.speed = [1.8,1.7,1.9,1.6][idx];
+                    }
+                } else {
+                    if (powerPelletAtivo) ghost.scared = true;
+                    else ghost.scared = false;
+                    
+                    // Definir alvo conforme personalidade
+                    if (!ghost.scared) {
+                        if (idx === 0) { // Blinky
+                            ghost.targetX = pacman.gridX;
+                            ghost.targetY = pacman.gridY;
+                        } else if (idx === 1) { // Pinky
+                            let offset = 4;
+                            let tx = pacman.gridX, ty = pacman.gridY;
+                            if (pacman.dir === 'right') tx += offset;
+                            else if (pacman.dir === 'left') tx -= offset;
+                            else if (pacman.dir === 'down') ty += offset;
+                            else if (pacman.dir === 'up') ty -= offset;
+                            ghost.targetX = tx; ghost.targetY = ty;
+                        } else if (idx === 2) { // Inky
+                            let blinky = ghosts[0];
+                            let pivotX = pacman.gridX + (pacman.dir==='right'?2:(pacman.dir==='left'?-2:0));
+                            let pivotY = pacman.gridY + (pacman.dir==='down'?2:(pacman.dir==='up'?-2:0));
+                            ghost.targetX = pivotX + (pivotX - blinky.gridX);
+                            ghost.targetY = pivotY + (pivotY - blinky.gridY);
+                        } else { // Clyde
+                            let dist = Math.hypot(ghost.gridX - pacman.gridX, ghost.gridY - pacman.gridY);
+                            ghost.targetX = dist > 8 ? pacman.gridX : 1;
+                            ghost.targetY = dist > 8 ? pacman.gridY : ROWS-2;
+                        }
+                    } else {
+                        // frightened: movimento errático
+                        ghost.targetX = ghost.gridX + Math.floor(Math.random()*7)-3;
+                        ghost.targetY = ghost.gridY + Math.floor(Math.random()*7)-3;
+                    }
+                }
+
+                // Decidir direção no centro do tile
+                if (Math.abs(ghost.pixelX) < 2 && Math.abs(ghost.pixelY) < 2) {
+                    let possibleDirs = [];
+                    if (podeMover(ghost.gridX+1, ghost.gridY)) possibleDirs.push('right');
+                    if (podeMover(ghost.gridX-1, ghost.gridY)) possibleDirs.push('left');
+                    if (podeMover(ghost.gridX, ghost.gridY+1)) possibleDirs.push('down');
+                    if (podeMover(ghost.gridX, ghost.gridY-1)) possibleDirs.push('up');
+                    
+                    // Evitar voltar (a não ser que seja a única)
+                    const opposite = { 'right':'left','left':'right','up':'down','down':'up' };
+                    let filtered = possibleDirs.filter(d => d !== opposite[ghost.dir]);
+                    if (filtered.length === 0) filtered = possibleDirs;
+                    
+                    // Escolher a que minimiza distância ao alvo
+                    let bestDir = filtered[0];
+                    let minDist = 9999;
+                    filtered.forEach(d => {
+                        let nx = ghost.gridX, ny = ghost.gridY;
+                        if (d==='right') nx++; else if (d==='left') nx--;
+                        else if (d==='down') ny++; else if (d==='up') ny--;
+                        let dist = Math.hypot(nx - ghost.targetX, ny - ghost.targetY);
+                        if (ghost.scared) dist = Math.random()*20; // aleatório quando assustado
+                        if (dist < minDist) { minDist = dist; bestDir = d; }
+                    });
+                    ghost.dir = bestDir;
+                }
+
+                moverEntidade(ghost, speedFactor);
+                
+                // Colisão com Pac-Man
+                if (ghost.gridX === pacman.gridX && ghost.gridY === pacman.gridY) {
+                    if (ghost.scared && !ghost.eaten) {
+                        ghost.eaten = true;
+                        ghost.scared = false;
+                        score += 200;
+                        atualizarDisplay();
+                    } else if (!ghost.eaten && !powerPelletAtivo) {
+                        gameOver = true;
+                    }
+                }
+            });
+        }
+
+        // ----- ATUALIZAÇÃO DE TIMERS -----
+        function updateTimers() {
+            if (powerPelletAtivo) {
+                powerTimer--;
+                if (powerTimer <= 0) {
+                    powerPelletAtivo = false;
+                    ghosts.forEach(g => { if (!g.eaten) g.scared = false; });
+                }
+            }
+            if (frutaAtiva) {
+                frutaAtiva.timer--;
+                if (frutaAtiva.timer <= 0) frutaAtiva = null;
+            }
+        }
+
+        // ----- DESENHO (COM OLHOS NOS FANTASMAS) -----
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Fundo preto já é padrão
+            
+            // Desenhar labirinto
+            for (let row=0; row<ROWS; row++) {
+                for (let col=0; col<COLS; col++) {
+                    let x = col * TILE_SIZE, y = row * TILE_SIZE;
+                    const cell = mapa[row][col];
+                    
+                    if (cell === 1) { // parede
+                        ctx.fillStyle = '#2121de';
+                        ctx.fillRect(x, y, TILE_SIZE-1, TILE_SIZE-1);
+                        ctx.fillStyle = '#3a3aff';
+                        ctx.fillRect(x+2, y+2, TILE_SIZE-5, TILE_SIZE-5);
+                    } else if (cell === 2) { // bolinha
+                        ctx.beginPath();
+                        ctx.arc(x+TILE_SIZE/2, y+TILE_SIZE/2, 3, 0, 2*Math.PI);
+                        ctx.fillStyle = '#ffd966';
+                        ctx.shadowColor = '#ffb347';
+                        ctx.shadowBlur = 8;
+                        ctx.fill();
+                        ctx.shadowBlur = 0;
+                    } else if (cell === 3) { // power pellet
+                        ctx.beginPath();
+                        ctx.arc(x+TILE_SIZE/2, y+TILE_SIZE/2, 7, 0, 2*Math.PI);
+                        ctx.fillStyle = '#ffaa66';
+                        ctx.shadowBlur = 12;
+                        ctx.shadowColor = 'white';
+                        ctx.fill();
+                        ctx.shadowBlur = 0;
+                    }
+                }
+            }
+
+            // Fruta ativa
+            if (frutaAtiva) {
+                let fx = frutaAtiva.gridX * TILE_SIZE, fy = frutaAtiva.gridY * TILE_SIZE;
+                ctx.font = 'bold 24px "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
+                ctx.fillStyle = '#ffefc0';
+                ctx.shadowBlur = 18;
+                ctx.shadowColor = '#ffaa00';
+                ctx.fillText(frutaAtiva.tipo, fx+4, fy+26);
+                ctx.shadowBlur = 0;
+            }
+
+            // Fantasmas (com olhos)
+            ghosts.forEach(g => {
+                let gx = g.gridX * TILE_SIZE + (g.pixelX||0) + TILE_SIZE/2;
+                let gy = g.gridY * TILE_SIZE + (g.pixelY||0) + TILE_SIZE/2;
+                let color = g.eaten ? '#f0f0f0' : (g.scared ? '#2121ff' : g.color);
+                
+                ctx.beginPath();
+                ctx.arc(gx, gy, 13, 0, 2*Math.PI);
+                ctx.fillStyle = color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#aaccff';
+                ctx.fill();
+                // Olhos
+                if (!g.eaten) {
+                    ctx.shadowBlur = 0;
+                    ctx.beginPath();
+                    ctx.arc(gx-5, gy-4, 4, 0, 2*Math.PI);
+                    ctx.fillStyle = '#FFFFFF';
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(gx+5, gy-4, 4, 0, 2*Math.PI);
+                    ctx.fill();
+                    // pupilas
+                    ctx.fillStyle = '#000000';
+                    ctx.beginPath();
+                    ctx.arc(gx-5 + (g.dir==='right'?2:g.dir==='left'?-2:0), gy-6, 2, 0, 2*Math.PI);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(gx+5 + (g.dir==='right'?2:g.dir==='left'?-2:0), gy-6, 2, 0, 2*Math.PI);
+                    ctx.fill();
+                } else {
+                    // olhos voltando
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.arc(gx-4, gy-2, 2.5, 0, 2*Math.PI);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(gx+4, gy-2, 2.5, 0, 2*Math.PI);
+                    ctx.fill();
+                }
+                ctx.shadowBlur = 0;
+            });
+
+            // Pac-Man
+            let px = pacman.gridX * TILE_SIZE + (pacman.pixelX||0) + TILE_SIZE/2;
+            let py = pacman.gridY * TILE_SIZE + (pacman.pixelY||0) + TILE_SIZE/2;
+            let angle = 0.2 * Math.sin(frame * 0.2) + 0.3;
+            let start = 0, end = 2*Math.PI;
+            if (pacman.dir === 'right') { start = 0.2+angle; end = 2*Math.PI - 0.2 - angle; }
+            else if (pacman.dir === 'left') { start = -0.2-angle+Math.PI; end = Math.PI+0.2+angle; }
+            else if (pacman.dir === 'up') { start = -0.2-angle+1.5*Math.PI; end = 1.5*Math.PI+0.2+angle; }
+            else if (pacman.dir === 'down') { start = 0.2+angle+0.5*Math.PI; end = 0.5*Math.PI-0.2-angle+2*Math.PI; }
+            
+            ctx.beginPath();
+            ctx.arc(px, py, 14, start, end);
+            ctx.lineTo(px, py);
+            ctx.fillStyle = '#ffdd00';
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#ffaa00';
+            ctx.fill();
+            ctx.shadowBlur = 0;
+            
+            // Mensagens
+            if (gameOver) {
+                ctx.font = 'bold 30px "Courier New"';
+                ctx.fillStyle = vitoria ? '#a0ffa0' : '#ff8888';
+                ctx.shadowBlur = 12;
+                ctx.fillText(vitoria ? 'VITÓRIA!' : 'GAME OVER', 180, 330);
+            }
+        }
+
+        // ----- LOOP PRINCIPAL -----
+        function gameTick() {
+            if (!gameOver) {
+                updatePacman();
+                updateGhosts();
+                updateTimers();
+                atualizarDisplay();
+                frame++;
+            }
+            draw();
+            gameLoopId = requestAnimationFrame(gameTick);
+        }
+
+        // ----- CONTROLES -----
+        function handleKey(e) {
+            const key = e.key;
+            e.preventDefault();
+            if (gameOver) return;
+            if (key === 'ArrowUp') pacman.nextDir = 'up';
+            else if (key === 'ArrowDown') pacman.nextDir = 'down';
+            else if (key === 'ArrowLeft') pacman.nextDir = 'left';
+            else if (key === 'ArrowRight') pacman.nextDir = 'right';
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key.startsWith('Arrow')) {
+                e.preventDefault();
+                handleKey(e);
+            }
+        });
+
+        document.getElementById('restartButton').addEventListener('click', () => {
+            reiniciarJogo();
+            gameOver = false; vitoria = false;
+            atualizarDisplay();
+        });
+
+        // Iniciar
+        reiniciarJogo();
+        highScoreSpan.textContent = highScore.toString().padStart(5,'0');
+        gameLoopId = requestAnimationFrame(gameTick);
+        // Bloquear scroll
+        window.addEventListener('keydown', (e) => { if (e.key.startsWith('Arrow')) e.preventDefault(); }, false);
+    })();
+</script>
+</body>
+</html>
